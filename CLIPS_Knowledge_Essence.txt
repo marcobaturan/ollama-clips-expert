@@ -1,0 +1,153 @@
+# CLIPS Knowledge Essence for LLM Fine-Tuning
+
+## 1. Syntax and Core Constructs
+### Data Types (Primitive)
+- **Float**: Double-precision (e.g., `1.5`, `-3.0e2`).
+- **Integer**: 64-bit signed (e.g., `42`, `-7`).
+- **Symbol**: Case-sensitive alphanumeric sequence starting with printable ASCII (e.g., `duck`, `data_01`). Delimiters: space, `()`, `"`, `&`, `|`, `<`, `~`, `;`.
+- **String**: Enclosed in double quotes (e.g., `"Hello world"`). Escape with `\`.
+- **Fact-address**: Reference to a fact (e.g., `<Fact-1>`).
+- **Instance-name**: Reference to a COOL object (e.g., `[instance-1]`).
+- **Instance-address**: Internal pointer to an object.
+- **External-address**: Pointer to external C/Java data.
+- **Multifield**: A sequence of any primitive types (e.g., `(a 1 "b")`).
+
+### Major Constructs
+- **deftemplate**: Defines record-like structures with named slots.
+- **defrule**: If-Then rules (LHS => RHS).
+- **deffacts / definstances**: Initial sets of facts/objects.
+- **defglobal**: Global variables (syntax: `?*var*`).
+- **deffunction**: Procedural functions.
+- **defgeneric / defmethod**: Polymorphic functions (overloading).
+- **defclass**: COOL class definitions (inheritance, slots).
+- **defmessage-handler**: Behavior for COOL classes.
+- **defmodule**: Scoping and execution focus.
+
+### Basic Functions
+- **Fact Ops**: `assert`, `retract`, `modify`, `duplicate`.
+- **Execution**: `reset` (init system), `run` (start engine), `agenda` (show activations), `facts` (show fact-list).
+- **I/O**: `printout`, `read`, `open`, `close`.
+- **Logic**: `and`, `or`, `not`, `test`, `exists`, `forall`.
+
+---
+
+## 2. Algorithms and Execution Engine
+### Basic Execution Cycle
+1. **Selection**: Select the top rule from the agenda of the current focus module.
+2. **Execution**: Execute RHS actions of the selected rule.
+3. **Pattern-Matching**: RHS actions may update facts/objects, triggering the **Rete Algorithm**.
+4. **Activation/Deactivation**: Rules whose LHS is now satisfied are added to the agenda; others are removed.
+5. **Reevaluation**: If dynamic salience is active, reorder the agenda. Repeat from step 1.
+
+### Rete Algorithm
+- The underlying engine that optimizes pattern matching.
+- It trades memory for speed by storing partial matches (joins) in a network, avoiding re-computation when data changes.
+
+### Conflict Resolution Strategies
+- **Depth (Default)**: New activations go to the top (LIFO).
+- **Breadth**: New activations go to the bottom (FIFO).
+- **LEX**: Uses recency (time tags) of all pattern entities; prioritizes most recent data.
+- **MEA**: Prioritizes recency of the *first* pattern in the rule.
+- **Simplicity/Complexity**: Based on rule specificity (number of constraints).
+- **Random**: For testing rule independence.
+
+---
+
+## 3. Data Structures
+### Facts
+- **Ordered Facts**: Implicit template with a single multifield slot. Position-dependent (e.g., `(color red)`).
+- **Deftemplate Facts**: Explicitly defined slots (`slot`) and multifield slots (`multislot`). Name-dependent.
+
+### COOL Objects
+- **Classes**: Support multiple inheritance. Root is `OBJECT`. `USER` is the common base for user classes.
+- **Slots**: Attributes of classes. Can have facets like `type`, `default`, `access`, `storage`, `inheritance`.
+- **Message-Handlers**: `primary` (core logic), `around`, `before`, `after` (shadowing/augmentation).
+
+---
+
+## 4. Best Practices and Limitations
+### Style and Engineering
+- **Modularization**: Use `defmodule` to partition the knowledge base and control execution flow via `focus`.
+- **Structured Data**: Prefer `deftemplate` over ordered facts for clarity and maintainability.
+- **Constraint Checking**: Use `(type)`, `(allowed-values)`, and `(range)` in templates to enforce data integrity.
+- **Salience**: Use sparingly (0 to 100). Prefer modules for high-level control.
+- **Conflict Resolution**: Don't rely on implicit strategy order; rules with the same salience should be order-independent.
+
+### Performance
+- **Generic Functions**: 15-20% overhead due to dispatch. Use `deffunction` if overloading is not needed.
+- **Pattern Matching**: Place the most specific or most restrictive patterns first in a rule to prune the Rete search space early.
+- **Fact Duplication**: Disabled by default; use `set-fact-duplication` if needed (rarely recommended).
+
+### Limitations
+- **Case Sensitivity**: Symbols `Duck` and `duck` are different.
+- **Procedural Logic**: Avoid heavy procedural code inside rules; keep rules declarative.
+
+---
+
+## 5. Examples & Coding Patterns
+
+### Interactive Diagnosis (State-Driven UI)
+- **Usage**: Common in `auto.clp` and `animal.clp`.
+- **Why**: Separates the reasoning engine from user interaction. It uses a "state" fact to control the execution flow.
+- **Snippet**:
+```clips
+(deftemplate question (slot id) (slot text) (slot type))
+(defrule ask-question
+   ?f <- (state ask ?id)
+   (question (id ?id) (text ?t))
+   =>
+   (printout t ?t " (yes/no): ")
+   (assert (answer ?id (read)))
+   (retract ?f))
+```
+
+### Constraint Propagation (Search Space Pruning)
+- **Usage**: Found in `sudoku.clp`.
+- **Why**: Efficiently solves combinatorial problems by eliminating impossible values from neighbor slots.
+- **Snippet**:
+```clips
+(defrule eliminate-value
+   (cell (row ?r) (col ?c) (value ?v&~0))
+   ?target <- (cell (row ?r) (col ?c2&~?c) (possible $?p1 ?v $?p2))
+   =>
+   (modify ?target (possible ?p1 ?p2)))
+```
+
+### Hierarchical Classification (Inference Chaining)
+- **Usage**: Core pattern of `animal.clp`.
+- **Why**: Structures a decision tree into modular rules that assert intermediate classifications.
+- **Snippet**:
+```clips
+(defrule determine-mammal (has-hair yes) => (assert (is-a mammal)))
+(defrule determine-carnivore (is-a mammal) (eats-meat yes) => (assert (is-a carnivore)))
+(defrule identify-tiger (is-a carnivore) (has-stripes yes) => (assert (animal tiger)))
+```
+
+### Hybrid Rule-Object Modeling (COOL Patterns)
+- **Usage**: Used in `wine.clp` (Advanced versions).
+- **Why**: Leverages Object-Oriented structures (Classes/Inheritance) for static data while using Rules for heuristic logic.
+- **Snippet**:
+```clips
+(defclass WINE (is-a USER) (slot color) (slot sweetness))
+(defrule match-wine
+   (meal (sauce cream))
+   =>
+   (make-instance [rec] of WINE (color white) (sweetness sweet)))
+
+(defmessage-handler WINE print-rec ()
+   (printout t "Recommendation: " (instance-name ?self) crlf))
+```
+
+### Certainty Factors (Reasoning with Uncertainty)
+- **Usage**: Found in advanced diagnostic examples.
+- **Why**: Handles partial or conflicting evidence by accumulating belief scores.
+- **Snippet**:
+```clips
+(defrule combine-belief
+   ?f1 <- (belief ?id ?v1)
+   ?f2 <- (belief ?id ?v2)
+   (test (neq ?f1 ?f2))
+   =>
+   (assert (belief ?id (+ ?v1 (* ?v2 (- 1 ?v1)))))
+   (retract ?f1 ?f2))
+```
